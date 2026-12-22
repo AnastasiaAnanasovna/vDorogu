@@ -3,7 +3,34 @@ import 'models.dart';
 class PackingRuleEngine {
   const PackingRuleEngine();
 
-  List<PackingItem> generate(Trip trip) {
+  static const personalRules = {
+    'Паспорт': PackingCategory.documents,
+    'Полис ОМС': PackingCategory.documents,
+    'Билет на поезд': PackingCategory.documents,
+    'Посадочный талон': PackingCategory.documents,
+    'Билет на автобус': PackingCategory.documents,
+    'Нижнее бельё (смена)': PackingCategory.clothes,
+    'Носки (пара)': PackingCategory.clothes,
+    'Футболка': PackingCategory.clothes,
+    'Термобельё': PackingCategory.clothes,
+    'Шапка и перчатки': PackingCategory.clothes,
+    'Демисезонная куртка': PackingCategory.clothes,
+    'Головной убор': PackingCategory.clothes,
+    'Тёплый свитер': PackingCategory.clothes,
+    'Удобная обувь': PackingCategory.clothes,
+    'Походная обувь': PackingCategory.clothes,
+    'Деловая одежда': PackingCategory.clothes,
+    'Купальный костюм': PackingCategory.clothes,
+    'Зубная щётка': PackingCategory.hygiene,
+    'Телефон': PackingCategory.electronics,
+    'Личные лекарства': PackingCategory.medicine,
+    'Многоразовая бутылка': PackingCategory.transit,
+  };
+
+  List<PackingItem> generate(
+    Trip trip, {
+    Iterable<int> participantIds = const [],
+  }) {
     final items = <PackingItem>[];
     void add(PackingCategory category, String title, [int quantity = 1]) {
       items.add(
@@ -84,6 +111,20 @@ class PackingRuleEngine {
       final byCategory = first.category.index.compareTo(second.category.index);
       return byCategory == 0 ? first.title.compareTo(second.title) : byCategory;
     });
-    return List.unmodifiable(items);
+    final people = participantIds.toSet();
+    if (people.isEmpty) return List.unmodifiable(items);
+    return List.unmodifiable([
+      for (final item in items)
+        if (personalRules[item.title] == item.category)
+          for (final id in people)
+            PackingItem(
+              title: item.title,
+              category: item.category,
+              quantity: item.quantity,
+              assignedParticipantId: id,
+            )
+        else
+          item,
+    ]);
   }
 }

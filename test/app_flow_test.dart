@@ -13,6 +13,7 @@ import 'package:vdorogu/core/theme.dart';
 import 'package:vdorogu/data/photo_storage.dart';
 import 'package:vdorogu/data/trip_repository.dart';
 import 'package:vdorogu/domain/models.dart';
+import 'package:vdorogu/domain/packing_rule_engine.dart';
 import 'package:vdorogu/presentation/home_screen.dart';
 import 'package:vdorogu/presentation/trip_store.dart';
 
@@ -55,6 +56,19 @@ void main() {
       isTrue,
     );
     expect(details.expenses, hasLength(3));
+    final participantIds = details.participants.map((p) => p.id).toSet();
+    for (final title in ['Паспорт', 'Зубная щётка']) {
+      final items = details.packing.where((item) => item.title == title);
+      expect(items, hasLength(3));
+      expect(
+        items.map((item) => item.assignedParticipantId).toSet(),
+        participantIds,
+      );
+    }
+    expect(
+      details.packing.where((item) => item.title == 'Пластыри'),
+      hasLength(1),
+    );
     expect(details.plans, hasLength(3));
     final overview = (await repository.listTrips()).single;
     expect(overview.spentKopecks, 1445000);
@@ -76,7 +90,7 @@ void main() {
   });
 
   test(
-    'нельзя удалить участника с расходами; иначе вещи становятся общими',
+    'при удалении участника убираются личные копии, общие вещи сохраняются',
     () async {
       final id = await repository.createDemo(today);
       final details = await repository.load(id);
@@ -96,10 +110,137 @@ void main() {
       ]);
       final revised = await repository.load(id);
       expect(revised.participants.first.name, 'Переименован');
-      expect(revised.packing.length, details.packing.length);
+      final removedPersonal = details.packing.where(
+        (item) =>
+            item.assignedParticipantId == removed.id &&
+            PackingRuleEngine.personalRules[item.title] == item.category,
+      );
+      expect(
+        revised.packing.length,
+        details.packing.length - removedPersonal.length,
+      );
       expect(
         revised.packing.any((item) => item.assignedParticipantId == removed.id),
         isFalse,
+      );
+    },
+  );
+
+  test(
+    'новый участник получает свой список без сброса старых отметок',
+    () async {
+      final id = await repository.createDemo(today);
+      final details = await repository.load(id);
+      final passports = details.packing.where(
+        (item) => item.title == 'Паспорт',
+      );
+      final first = passports.first;
+      await repository.setPacked(id, first.id!, true);
+      await repository.saveTrip(details.trip, [
+        ...details.participants,
+        Participant(name: 'Оля'),
+      ]);
+      final revised = await repository.load(id);
+      final revisedPassports = revised.packing.where(
+        (item) => item.title == 'Паспорт',
+      );
+      expect(revisedPassports, hasLength(4));
+      expect(
+        revisedPassports.firstWhere((item) => item.id == first.id).isPacked,
+        isTrue,
+      );
+      final added = revised.participants.last.id;
+      expect(
+        revisedPassports
+            .singleWhere((item) => item.assignedParticipantId == added)
+            .isPacked,
+        isFalse,
+      );
+      expect(
+        revised.packing.where((item) => item.title == 'Пластыри'),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
+    'обновление старого чек-листа сохраняет отметку с известным владельцем',
+    () async {
+      final folder = await Directory.systemTemp.createTemp(
+        'vdorogu-migration-',
+      );
+      addTearDown(() => folder.delete(recursive: true));
+      final factory = createDatabaseFactoryFfi(noIsolate: true);
+      final location = '${folder.path}${Platform.pathSeparator}migration.db';
+      final legacy = await factory.openDatabase(
+        location,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (oldDb, _) async {
+            await oldDb.execute(
+              'CREATE TABLE people (id INTEGER PRIMARY KEY, trip_id INTEGER)',
+            );
+            await oldDb.execute(
+              '''CREATE TABLE packing (id INTEGER PRIMARY KEY, trip_id INTEGER,
+          title TEXT, category TEXT, quantity INTEGER, packed INTEGER, owner_id INTEGER)''',
+            );
+          },
+        ),
+      );
+      try {
+        for (final id in [11, 12, 13]) {
+          await legacy.insert('people', {'id': id, 'trip_id': 1});
+        }
+        await legacy.insert('packing', {
+          'id': 1,
+          'trip_id': 1,
+          'title': 'Паспорт',
+          'category': 'documents',
+          'quantity': 1,
+          'packed': 1,
+          'owner_id': 12,
+        });
+        await legacy.insert('packing', {
+          'id': 2,
+          'trip_id': 1,
+          'title': 'Зубная щётка',
+          'category': 'hygiene',
+          'quantity': 1,
+          'packed': 1,
+        });
+        await legacy.insert('packing', {
+          'id': 3,
+          'trip_id': 1,
+          'title': 'Пластыри',
+          'category': 'medicine',
+          'quantity': 1,
+          'packed': 1,
+        });
+      } finally {
+        await legacy.close();
+      }
+      final upgraded = await openTripDatabase(
+        factory: factory,
+        location: location,
+      );
+      addTearDown(upgraded.close);
+      final rows = await upgraded.query('packing');
+      for (final title in ['Паспорт', 'Зубная щётка']) {
+        final personal = rows.where((row) => row['title'] == title);
+        expect(personal, hasLength(3));
+        expect(personal.map((row) => row['owner_id']).toSet(), {11, 12, 13});
+        expect(personal.every((row) => row['personal'] == 1), isTrue);
+      }
+      expect(rows.firstWhere((row) => row['id'] == 1)['packed'], 1);
+      expect(
+        rows
+            .where((row) => row['title'] == 'Зубная щётка')
+            .every((row) => row['packed'] == 0),
+        isTrue,
+      );
+      expect(
+        rows.singleWhere((row) => row['title'] == 'Пластыри')['packed'],
+        1,
       );
     },
   );

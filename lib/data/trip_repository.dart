@@ -77,78 +77,104 @@ class TripRepository {
     );
   });
 
-  Future<int> saveTrip(
-    Trip trip,
-    List<Participant> participants,
-  ) => _db.transaction((tx) async {
-    if (participants.isEmpty) {
-      throw StateError('Добавьте хотя бы одного участника.');
-    }
-    final id = trip.id;
-    if (id == null) {
-      final newId = await tx.insert('trips', _tripValues(trip));
-      for (final participant in participants) {
-        await tx.insert('people', {'trip_id': newId, 'name': participant.name});
-      }
-      for (final item in const PackingRuleEngine().generate(trip)) {
-        await _savePacking(tx, newId, item);
-      }
-      return newId;
-    }
-    for (final table in ['plans', 'notes', 'photos']) {
-      final excluded = await tx.query(
-        table,
-        columns: ['day'],
-        where: 'trip_id = ? AND (day < ? OR day > ?)',
-        whereArgs: [id, _day(trip.start), _day(trip.end)],
-        limit: 1,
-      );
-      if (excluded.isNotEmpty) {
-        throw StateError(
-          'Новые даты исключают дни с планами, заметками или фото.',
-        );
-      }
-    }
-    final existing = (await _rows(
-      tx,
-      'people',
-      id,
-    )).map((row) => row['id'] as int).toSet();
-    final retained = participants
-        .map((person) => person.id)
-        .whereType<int>()
-        .toSet();
-    if (!existing.containsAll(retained)) {
-      throw StateError('Участник относится к другой поездке.');
-    }
-    for (final personId in existing.difference(retained)) {
-      final references = await tx.rawQuery(
-        '''SELECT 1 FROM expenses WHERE trip_id = ? AND payer_id = ?
+  Future<int> saveTrip(Trip trip, List<Participant> participants) =>
+      _db.transaction((tx) async {
+        if (participants.isEmpty) {
+          throw StateError('Добавьте хотя бы одного участника.');
+        }
+        final id = trip.id;
+        if (id == null) {
+          final newId = await tx.insert('trips', _tripValues(trip));
+          final people = [
+            for (final person in participants)
+              await _save(tx, 'people', newId, null, {'name': person.name}),
+          ];
+          for (final item in const PackingRuleEngine().generate(
+            trip,
+            participantIds: people,
+          )) {
+            await _savePacking(
+              tx,
+              newId,
+              item,
+              personal: item.assignedParticipantId != null,
+            );
+          }
+          return newId;
+        }
+        for (final table in ['plans', 'notes', 'photos']) {
+          final excluded = await tx.query(
+            table,
+            columns: ['day'],
+            where: 'trip_id = ? AND (day < ? OR day > ?)',
+            whereArgs: [id, _day(trip.start), _day(trip.end)],
+            limit: 1,
+          );
+          if (excluded.isNotEmpty) {
+            throw StateError(
+              'Новые даты исключают дни с планами, заметками или фото.',
+            );
+          }
+        }
+        final existing = (await _rows(
+          tx,
+          'people',
+          id,
+        )).map((row) => row['id'] as int).toSet();
+        final retained = participants
+            .map((person) => person.id)
+            .whereType<int>()
+            .toSet();
+        if (!existing.containsAll(retained)) {
+          throw StateError('Участник относится к другой поездке.');
+        }
+        for (final personId in existing.difference(retained)) {
+          final references = await tx.rawQuery(
+            '''SELECT 1 FROM expenses WHERE trip_id = ? AND payer_id = ?
         UNION ALL SELECT 1 FROM expense_people WHERE trip_id = ? AND person_id = ? LIMIT 1''',
-        [id, personId, id, personId],
-      );
-      if (references.isNotEmpty) {
-        throw StateError(
-          'Участник есть в расходах. Сначала измените связанные расходы.',
+            [id, personId, id, personId],
+          );
+          if (references.isNotEmpty) {
+            throw StateError(
+              'Участник есть в расходах. Сначала измените связанные расходы.',
+            );
+          }
+          await tx.delete(
+            'packing',
+            where: 'trip_id = ? AND owner_id = ? AND personal = 1',
+            whereArgs: [id, personId],
+          );
+          await tx.delete(
+            'people',
+            where: 'id = ? AND trip_id = ?',
+            whereArgs: [personId, id],
+          );
+        }
+        final added = <int>[];
+        for (final participant in participants) {
+          final personId = await _save(tx, 'people', id, participant.id, {
+            'name': participant.name,
+          });
+          if (participant.id == null) added.add(personId);
+        }
+        if (added.isNotEmpty) {
+          for (final item in const PackingRuleEngine().generate(
+            trip,
+            participantIds: added,
+          )) {
+        if (item.assignedParticipantId != null) {
+              await _savePacking(tx, id, item, personal: true);
+        }
+          }
+        }
+        await tx.update(
+          'trips',
+          _tripValues(trip),
+          where: 'id = ?',
+          whereArgs: [id],
         );
-      }
-      await tx.delete(
-        'people',
-        where: 'id = ? AND trip_id = ?',
-        whereArgs: [personId, id],
-      );
-    }
-    for (final participant in participants) {
-      await _save(tx, 'people', id, participant.id, {'name': participant.name});
-    }
-    await tx.update(
-      'trips',
-      _tripValues(trip),
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    return id;
-  });
+        return id;
+      });
 
   Future<List<String>> deleteTrip(int tripId) => _db.transaction((tx) async {
     final photos = await _rows(tx, 'photos', tripId);
@@ -249,7 +275,9 @@ class TripRepository {
         await tx.insert('people', {'trip_id': id, 'name': name}),
     ];
     for (final (index, item)
-        in const PackingRuleEngine().generate(trip).indexed) {
+        in const PackingRuleEngine()
+            .generate(trip, participantIds: people)
+            .indexed) {
       await _savePacking(
         tx,
         id,
@@ -258,8 +286,11 @@ class TripRepository {
           category: item.category,
           quantity: item.quantity,
           isPacked: index.isEven,
-          assignedParticipantId: index % 4 == 0 ? null : people[index % 3],
+          assignedParticipantId:
+              item.assignedParticipantId ??
+              (index % 4 == 0 ? null : people[index % 3]),
         ),
+        personal: item.assignedParticipantId != null,
       );
     }
     for (final (index, (title, amount, category, date)) in [
@@ -341,14 +372,39 @@ Future<int> _save(
 Future<void> _savePacking(
   DatabaseExecutor db,
   int tripId,
-  PackingItem item,
-) async {
-  await _save(db, 'packing', tripId, item.id, {
+  PackingItem item, {
+  bool personal = false,
+}) async {
+  if (item.id != null) {
+    final count = await db.rawUpdate(
+      '''UPDATE packing SET
+      personal = CASE WHEN owner_id IS ? AND title = ? AND category = ? THEN personal ELSE 0 END,
+      title = ?, category = ?, quantity = ?, packed = ?, owner_id = ?
+      WHERE id = ? AND trip_id = ?''',
+      [
+        item.assignedParticipantId,
+        item.title,
+        item.category.name,
+        item.title,
+        item.category.name,
+        item.quantity,
+        item.isPacked ? 1 : 0,
+        item.assignedParticipantId,
+        item.id,
+        tripId,
+      ],
+    );
+    if (count != 1) throw StateError('Запись больше недоступна.');
+    return;
+  }
+  await db.insert('packing', {
+    'trip_id': tripId,
     'title': item.title,
     'category': item.category.name,
     'quantity': item.quantity,
     'packed': item.isPacked ? 1 : 0,
     'owner_id': item.assignedParticipantId,
+    'personal': personal ? 1 : 0,
   });
 }
 
