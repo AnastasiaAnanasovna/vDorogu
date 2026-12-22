@@ -15,6 +15,22 @@ class TripStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updatePackingProgress(TripDetails details) {
+    final index = trips.indexWhere(
+      (overview) => overview.trip.id == details.trip.id,
+    );
+    if (index < 0) return;
+    final current = trips[index];
+    trips = [...trips]
+      ..[index] = TripOverview(
+        trip: current.trip,
+        itemCount: details.packing.length,
+        packedCount: details.packedCount,
+        spentKopecks: current.spentKopecks,
+      );
+    notifyListeners();
+  }
+
   Future<int> saveTrip(Trip trip, List<Participant> people) async {
     final id = await repository.saveTrip(trip, people);
     await refresh();

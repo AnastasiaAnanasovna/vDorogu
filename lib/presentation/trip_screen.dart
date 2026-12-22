@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/trip_repository.dart';
@@ -28,12 +30,20 @@ class _TripScreenState extends State<TripScreen> {
   TripDetails? _details;
   bool _loading = true;
   bool _busy = false;
+  final _pendingPacking = <int>{};
   int _tab = 0;
+  final _pages = PageController();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -48,7 +58,7 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   Future<void> _change(Future<void> Function(TripRepository) operation) async {
-    if (_busy) return;
+    if (_busy || _pendingPacking.isNotEmpty) return;
     setState(() => _busy = true);
     try {
       await operation(widget.store.repository);
@@ -61,7 +71,32 @@ class _TripScreenState extends State<TripScreen> {
     }
   }
 
+  Future<void> _setPacked(PackingItem item, bool packed) async {
+    final itemId = item.id!;
+    if (_busy || item.isPacked == packed || !_pendingPacking.add(itemId)) {
+      return;
+    }
+    var updated = _details!.withPackedItem(item, packed);
+    setState(() => _details = updated);
+    final store = widget.store;
+    try {
+      await store.repository.setPacked(widget.tripId, itemId, packed);
+    } catch (error) {
+      updated = _details!.withPackedItem(item, item.isPacked);
+      if (mounted) {
+        setState(() => _details = updated);
+        showProblem(context, error);
+      } else {
+        _details = updated;
+      }
+    } finally {
+      _pendingPacking.remove(itemId);
+      if (_pendingPacking.isEmpty) store.updatePackingProgress(_details!);
+    }
+  }
+
   Future<void> _edit() async {
+    if (_pendingPacking.isNotEmpty) return;
     final id = await Navigator.of(context).push<int>(
       MaterialPageRoute(
         builder: (_) => TripForm(store: widget.store, details: _details),
@@ -71,12 +106,13 @@ class _TripScreenState extends State<TripScreen> {
   }
 
   Future<void> _delete() async {
+    if (_pendingPacking.isNotEmpty) return;
     final confirmed = await confirmDelete(
       context,
       'Удалить поездку?',
       'Вещи, расходы, планы, заметки и фотографии этой поездки будут удалены.',
     );
-    if (!mounted || !confirmed) return;
+    if (!mounted || !confirmed || _pendingPacking.isNotEmpty) return;
     setState(() => _busy = true);
     try {
       await widget.store.deleteTrip(widget.tripId);
@@ -132,35 +168,31 @@ class _TripScreenState extends State<TripScreen> {
                 absorbing: _busy,
                 child: Column(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 4,
-                      ),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '${tripDates(details.trip)} · ${durationLabel(details.trip.dayCount)}',
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    ),
+                    _TripDateHeader(trip: details.trip),
                     if (_busy)
                       const LinearProgressIndicator(
                         semanticsLabel: 'Сохранение',
                       ),
                     Expanded(
-                      child: IndexedStack(
-                        index: _tab,
-                        children: [
-                          PackingTab(details: details, mutate: _change),
-                          BudgetTab(details: details, mutate: _change),
-                          DiaryTab(
-                            details: details,
-                            mutate: _change,
-                            storage: widget.store.photos,
-                          ),
-                        ],
+                      child: PageView.builder(
+                        controller: _pages,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: 3,
+                        itemBuilder: (context, index) => _RetainedTab(
+                          child: switch (index) {
+                            0 => PackingTab(
+                              details: details,
+                              mutate: _change,
+                              onPacked: _setPacked,
+                            ),
+                            1 => BudgetTab(details: details, mutate: _change),
+                            _ => DiaryTab(
+                              details: details,
+                              mutate: _change,
+                              storage: widget.store.photos,
+                            ),
+                          },
+                        ),
                       ),
                     ),
                   ],
@@ -171,23 +203,86 @@ class _TripScreenState extends State<TripScreen> {
           ? null
           : NavigationBar(
               selectedIndex: _tab,
-              onDestinationSelected: (index) => setState(() => _tab = index),
+              onDestinationSelected: (index) {
+                _pages.jumpToPage(index);
+                setState(() => _tab = index);
+              },
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.checklist),
+                  selectedIcon: Icon(Icons.checklist_rtl_rounded),
                   label: 'Сборы',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.account_balance_wallet_outlined),
+                  selectedIcon: Icon(Icons.account_balance_wallet_rounded),
                   label: 'Бюджет',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.event_note_outlined),
+                  selectedIcon: Icon(Icons.event_note_rounded),
                   label: 'Дни',
                 ),
               ],
             ),
     );
+  }
+}
+
+class _TripDateHeader extends StatelessWidget {
+  const _TripDateHeader({required this.trip});
+  final Trip trip;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.calendar_today_outlined,
+            size: 17,
+            color: theme.colorScheme.onSecondaryContainer,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '${tripDates(trip)} · ${durationLabel(trip.dayCount)}',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RetainedTab extends StatefulWidget {
+  const _RetainedTab({required this.child});
+  final Widget child;
+
+  @override
+  State<_RetainedTab> createState() => _RetainedTabState();
+}
+
+class _RetainedTabState extends State<_RetainedTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 
@@ -232,10 +327,37 @@ Future<void> chooseAndShare(
     ),
   );
   if (selection == null || !context.mounted) return;
+  final content = format(selection.participantId);
+  if (kIsWeb) {
+    try {
+      await Clipboard.setData(ClipboardData(text: content));
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Сводка скопирована')));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(title),
+            scrollable: true,
+            content: SelectableText(content),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Закрыть'),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+    return;
+  }
   try {
-    await SharePlus.instance.share(
-      ShareParams(text: format(selection.participantId), subject: title),
-    );
+    await SharePlus.instance.share(ShareParams(text: content, subject: title));
   } catch (error) {
     if (context.mounted) {
       showProblem(context, StateError('Не удалось открыть меню «Поделиться».'));

@@ -1,7 +1,7 @@
 name: vdorogu
 description: Офлайн-помощник для сборов, бюджета и дневника поездок.
 publish_to: none
-version: 1.0.2+3
+version: 1.0.3+4
 
 environment:
   sdk: ^3.11.0
@@ -14,6 +14,7 @@ dependencies:
     sdk: flutter
   provider: ^6.1.5
   sqflite: ^2.4.2
+  sqflite_common_ffi_web: 1.0.2
   path: ^1.9.1
   fl_chart: ^1.1.1
   share_plus: ^12.0.1

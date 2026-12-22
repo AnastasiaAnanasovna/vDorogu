@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -75,7 +76,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   SizedBox(height: 12),
                   Text(
-                    'Кнопка «Поделиться» передаёт выбранный текст в системное меню Android. Вы сами выбираете приложение и получателя.',
+                    kIsWeb
+                        ? 'Кнопка «Поделиться» копирует сводку. Её можно вставить в сообщение или заметку.'
+                        : 'Кнопка «Поделиться» передаёт выбранный текст в системное меню Android. Вы сами выбираете приложение и получателя.',
                   ),
                 ],
               ),
@@ -89,10 +92,15 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<TripStore>();
-    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ВДорогу'),
+        title: const Row(
+          children: [
+            Icon(Icons.explore_outlined),
+            SizedBox(width: 9),
+            Text('ВДорогу'),
+          ],
+        ),
         actions: [
           IconButton(
             onPressed: _about,
@@ -110,43 +118,25 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
       body: SafeArea(
         top: false,
-        child: ListView(
+        child: ListView.builder(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 100),
-          children: [
-            Panel(
-              color: theme.colorScheme.primaryContainer,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.route_outlined,
-                    size: 40,
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Мои поездки',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Списки вещей, расходы и планы по дням',
-                    style: TextStyle(
-                      color: theme.colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            if (store.trips.isEmpty)
-              Panel(
+          itemCount: store.trips.isEmpty ? 2 : store.trips.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return const Padding(
+                padding: EdgeInsets.only(bottom: 18),
+                child: _TripsHeader(),
+              );
+            }
+            if (store.trips.isEmpty) {
+              return Panel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const SectionTitle('Поездок пока нет'),
+                    const SectionTitle(
+                      'Поездок пока нет',
+                      leading: Icon(Icons.luggage_outlined),
+                    ),
                     const SizedBox(height: 16),
                     FilledButton.icon(
                       onPressed: _buildingDemo ? null : () => _create(store),
@@ -163,17 +153,73 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+              );
+            }
+            final overview = store.trips[index - 1];
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _TripCard(
+                overview: overview,
+                onTap: () => _open(store, overview.trip.id!),
               ),
-            for (final overview in store.trips)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _TripCard(
-                  overview: overview,
-                  onTap: () => _open(store, overview.trip.id!),
-                ),
-              ),
-          ],
+            );
+          },
         ),
+      ),
+    );
+  }
+}
+
+class _TripsHeader extends StatelessWidget {
+  const _TripsHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(22),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff123d34), Color(0xff176453)],
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Мои поездки',
+                  style: text.headlineMedium?.copyWith(color: Colors.white),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  'Списки вещей, расходы и планы по дням',
+                  style: text.bodyLarge?.copyWith(
+                    color: const Color(0xffddf2e7),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0x22ffffff),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: const Icon(
+              Icons.route_outlined,
+              size: 31,
+              color: Colors.white,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -189,6 +235,8 @@ class _TripCard extends StatelessWidget {
     final trip = overview.trip;
     final progress = overview.packingProgress;
     final budget = trip.budgetKopecks;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -201,18 +249,23 @@ class _TripCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      trip.title,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
+                    child: Text(trip.title, style: theme.textTheme.titleLarge),
                   ),
                   const Icon(Icons.chevron_right),
                 ],
               ),
               const SizedBox(height: 4),
-              Text('${tripDates(trip)} · ${durationLabel(trip.dayCount)}'),
+              Text(
+                '${tripDates(trip)} · ${durationLabel(trip.dayCount)}',
+                style: TextStyle(color: colors.onSurfaceVariant),
+              ),
               const SizedBox(height: 16),
-              Text('Сборы · ${(progress * 100).round()}%'),
+              Text(
+                'Сборы · ${(progress * 100).round()}%',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: colors.primary,
+                ),
+              ),
               const SizedBox(height: 6),
               LinearProgressIndicator(
                 value: progress,

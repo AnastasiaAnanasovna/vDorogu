@@ -2,16 +2,18 @@ import 'package:path/path.dart' as path;
 import 'package:sqflite/sqflite.dart';
 
 import '../domain/packing_rule_engine.dart';
+import 'database_backend.dart'
+    if (dart.library.js_interop) 'database_backend_web.dart';
 
 Future<Database> openTripDatabase({
   DatabaseFactory? factory,
   String? location,
 }) async {
-  final backend = factory ?? databaseFactory;
+  final backend = factory ?? tripDatabaseFactory;
   return backend.openDatabase(
     location ?? path.join(await backend.getDatabasesPath(), 'vdorogu.db'),
     options: OpenDatabaseOptions(
-      version: 2,
+      version: 3,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, _) async {
         for (final statement in _schema) {
@@ -20,6 +22,7 @@ Future<Database> openTripDatabase({
       },
       onUpgrade: (db, oldVersion, _) async {
         if (oldVersion < 2) await _upgradePersonalPacking(db);
+        if (oldVersion < 3) await db.execute(_photoContentsSchema);
       },
     ),
   );
@@ -91,6 +94,11 @@ Future<void> _upgradePersonalPacking(Database db) async {
   }
 }
 
+const _photoContentsSchema = '''CREATE TABLE photo_contents (
+  photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+  contents BLOB NOT NULL
+)''';
+
 const _schema = [
   '''CREATE TABLE trips (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -150,6 +158,7 @@ const _schema = [
     trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
     day INTEGER NOT NULL, local_path TEXT NOT NULL UNIQUE
   )''',
+  _photoContentsSchema,
   'CREATE INDEX packing_trip ON packing(trip_id)',
   'CREATE INDEX plans_trip_day ON plans(trip_id, day, minute)',
   'CREATE INDEX photos_trip_day ON photos(trip_id, day)',

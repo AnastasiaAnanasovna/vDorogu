@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../domain/models.dart';
@@ -162,9 +164,9 @@ class TripRepository {
             trip,
             participantIds: added,
           )) {
-        if (item.assignedParticipantId != null) {
+            if (item.assignedParticipantId != null) {
               await _savePacking(tx, id, item, personal: true);
-        }
+            }
           }
         }
         await tx.update(
@@ -234,12 +236,34 @@ class TripRepository {
     }
   }
 
-  Future<void> addPhoto(int tripId, DateTime date, String localPath) async {
-    await _db.insert('photos', {
+  Future<void> addPhoto(
+    int tripId,
+    DateTime date,
+    String localPath, {
+    Uint8List? contents,
+  }) => _db.transaction((tx) async {
+    final photoId = await tx.insert('photos', {
       'trip_id': tripId,
       'day': _day(date),
       'local_path': localPath,
     });
+    if (contents != null) {
+      await tx.insert('photo_contents', {
+        'photo_id': photoId,
+        'contents': contents,
+      });
+    }
+  });
+
+  Future<Uint8List> loadPhotoContents(String localPath) async {
+    final rows = await _db.rawQuery(
+      '''SELECT contents FROM photo_contents
+         JOIN photos ON photos.id = photo_contents.photo_id
+         WHERE photos.local_path = ?''',
+      [localPath],
+    );
+    if (rows.isEmpty) throw StateError('Фото недоступно');
+    return rows.single['contents'] as Uint8List;
   }
 
   Future<void> deletePhoto(int tripId, int photoId) =>

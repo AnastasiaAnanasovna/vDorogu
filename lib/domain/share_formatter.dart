@@ -3,10 +3,10 @@ import 'package:intl/intl.dart';
 import 'debt_simplifier.dart';
 import 'models.dart';
 
+final _rubleFormat = NumberFormat.decimalPattern('ru_RU');
+
 String formatMoney(int kopecks) {
-  final rubles = NumberFormat.decimalPattern(
-    'ru_RU',
-  ).format(kopecks.abs() ~/ 100);
+  final rubles = _rubleFormat.format(kopecks.abs() ~/ 100);
   final fraction = (kopecks.abs() % 100).toString().padLeft(2, '0');
   return '${kopecks < 0 ? '−' : ''}$rubles,$fraction\u00a0₽';
 }

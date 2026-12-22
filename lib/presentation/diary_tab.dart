@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -441,11 +441,13 @@ class _LocalPhoto extends StatefulWidget {
 }
 
 class _LocalPhotoState extends State<_LocalPhoto> {
-  late final Future<File> _file = widget.storage.file(widget.photo.localPath);
+  late final Future<Uint8List> _contents = widget.storage.readBytes(
+    widget.photo.localPath,
+  );
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<File>(
-    future: _file,
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+    future: _contents,
     builder: (context, state) {
       if (state.hasError) {
         return const Icon(
@@ -458,7 +460,7 @@ class _LocalPhotoState extends State<_LocalPhoto> {
           child: CircularProgressIndicator(semanticsLabel: 'Загрузка фото'),
         );
       }
-      return Image.file(
+      return Image.memory(
         state.requireData,
         fit: widget.thumbnail ? BoxFit.cover : BoxFit.contain,
         cacheWidth: widget.thumbnail ? 320 : null,

@@ -3,9 +3,11 @@ import 'package:intl/intl.dart';
 
 import '../domain/models.dart';
 
-String shortDate(DateTime date) => DateFormat('d MMM y', 'ru_RU').format(date);
-String weekdayDate(DateTime date) =>
-    DateFormat('EEEE, d MMMM', 'ru_RU').format(date);
+final _shortDateFormat = DateFormat('d MMM y', 'ru_RU');
+final _weekdayDateFormat = DateFormat('EEEE, d MMMM', 'ru_RU');
+
+String shortDate(DateTime date) => _shortDateFormat.format(date);
+String weekdayDate(DateTime date) => _weekdayDateFormat.format(date);
 String tripDates(Trip trip) => trip.dayCount == 1
     ? shortDate(trip.start)
     : '${shortDate(trip.start)} — ${shortDate(trip.end)}';
@@ -83,13 +85,15 @@ class Panel extends StatelessWidget {
 }
 
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.title, {this.action, super.key});
+  const SectionTitle(this.title, {this.action, this.leading, super.key});
   final String title;
   final Widget? action;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
+      if (leading case final icon?) ...[icon, const SizedBox(width: 10)],
       Expanded(
         child: Text(title, style: Theme.of(context).textTheme.titleLarge),
       ),

@@ -222,12 +222,39 @@ class TripDetails {
   final Map<DateTime, String> notes;
   final List<DayPhoto> photos;
 
-  Map<int, String> get participantNames => {
+  late final Map<int, String> participantNames = Map.unmodifiable({
     for (final person in participants) person.id!: person.name,
-  };
-  int get spentKopecks =>
-      expenses.fold(0, (total, expense) => total + expense.amountKopecks);
-  int get packedCount => packing.where((item) => item.isPacked).length;
+  });
+  late final int spentKopecks = expenses.fold(
+    0,
+    (total, expense) => total + expense.amountKopecks,
+  );
+  late final int packedCount = packing.where((item) => item.isPacked).length;
   double get packingProgress =>
       packing.isEmpty ? 0 : packedCount / packing.length;
+
+  TripDetails withPackedItem(PackingItem item, bool packed) =>
+      TripDetails._withPacking(this, [
+        for (final current in packing)
+          if (current.id == item.id)
+            PackingItem(
+              id: current.id,
+              title: current.title,
+              category: current.category,
+              quantity: current.quantity,
+              isPacked: packed,
+              assignedParticipantId: current.assignedParticipantId,
+            )
+          else
+            current,
+      ]);
+
+  TripDetails._withPacking(TripDetails source, List<PackingItem> packing)
+    : trip = source.trip,
+      participants = source.participants,
+      packing = List.unmodifiable(packing),
+      expenses = source.expenses,
+      plans = source.plans,
+      notes = source.notes,
+      photos = source.photos;
 }

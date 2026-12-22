@@ -1,5 +1,6 @@
 import 'dart:ffi' show DynamicLibrary;
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -75,7 +76,9 @@ void main() {
     final overview = (await repository.listTrips()).single;
     expect(overview.spentKopecks, 1445000);
     expect(overview.packedCount, details.packedCount);
-    await repository.addPhoto(id, today, 'demo-photo');
+    final photoBytes = Uint8List.fromList([17, 42, 255]);
+    await repository.addPhoto(id, today, 'demo-photo', contents: photoBytes);
+    expect(await repository.loadPhotoContents('demo-photo'), photoBytes);
     expect(await repository.deleteTrip(id), ['demo-photo']);
     expect(await repository.listTrips(), isEmpty);
     for (final table in [
@@ -86,6 +89,7 @@ void main() {
       'plans',
       'notes',
       'photos',
+      'photo_contents',
     ]) {
       expect(await db.query(table), isEmpty, reason: table);
     }
@@ -391,6 +395,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Три дня в Казани'), findsWidgets);
     expect(find.text('Прогресс сборов'), findsOneWidget);
+    final tripId = store.trips.single.trip.id!;
+    final passport = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Checkbox && widget.semanticLabel == 'Собрано: Паспорт',
+        )
+        .first;
+    final wasPacked = tester.widget<Checkbox>(passport).value!;
+    await tester.ensureVisible(passport);
+    await tester.tap(passport);
+    await tester.pump();
+    expect(tester.widget<Checkbox>(passport).value, !wasPacked);
+    await tester.pumpAndSettle();
+    final saved = await tester.runAsync(() => repository.load(tripId));
+    expect(
+      saved!.packing.firstWhere((item) => item.title == 'Паспорт').isPacked,
+      !wasPacked,
+    );
+    expect(store.trips.single.packedCount, saved.packedCount);
+    await tester.drag(
+      find.byType(ListView).hitTestable().first,
+      const Offset(0, 500),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Свободные'));
     await tester.pumpAndSettle();
     expect(
@@ -412,6 +440,14 @@ void main() {
     await tester.tap(find.byTooltip('Следующий день'));
     await tester.pumpAndSettle();
     expect(find.text('Впечатления и фото'), findsNothing);
+    await tester.tap(find.text('Сборы'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Свободные'))
+          .selected,
+      isTrue,
+    );
     expect(tester.takeException(), isNull);
   });
 }

@@ -50,7 +50,10 @@ class BudgetTab extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Потрачено за поездку'),
+              const SectionTitle(
+                'Потрачено за поездку',
+                leading: Icon(Icons.account_balance_wallet_outlined),
+              ),
               const SizedBox(height: 3),
               Text(formatMoney(total), style: theme.textTheme.headlineMedium),
               const SizedBox(height: 8),
@@ -108,7 +111,10 @@ class BudgetTab extends StatelessWidget {
         ],
         const Padding(
           padding: EdgeInsets.fromLTRB(4, 20, 4, 8),
-          child: SectionTitle('Участники'),
+          child: SectionTitle(
+            'Участники',
+            leading: Icon(Icons.groups_outlined),
+          ),
         ),
         for (final balance in summary.balances)
           Padding(
@@ -157,7 +163,10 @@ class BudgetTab extends StatelessWidget {
         ],
         const Padding(
           padding: EdgeInsets.fromLTRB(4, 20, 4, 8),
-          child: SectionTitle('Расходы'),
+          child: SectionTitle(
+            'Расходы',
+            leading: Icon(Icons.receipt_long_outlined),
+          ),
         ),
         if (details.expenses.isEmpty)
           const Panel(child: Text('Пока нет расходов.')),

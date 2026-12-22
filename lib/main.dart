@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -48,6 +49,15 @@ class _VdoroguAppState extends State<VdoroguApp> {
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: appTheme(Brightness.light),
     darkTheme: appTheme(Brightness.dark),
+    builder: kIsWeb
+        ? (context, child) => Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: child,
+            ),
+          )
+        : null,
     home: FutureBuilder<TripStore>(
       future: _loading,
       builder: (context, snapshot) {
