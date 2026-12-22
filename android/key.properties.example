@@ -1,0 +1,4 @@
+storeFile=C:/Users/you/keys/vdorogu-release.p12
+storePassword=YOUR_STORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=vdorogu
