@@ -14,7 +14,9 @@ import 'package:vdorogu/data/photo_storage.dart';
 import 'package:vdorogu/data/trip_repository.dart';
 import 'package:vdorogu/domain/models.dart';
 import 'package:vdorogu/domain/packing_rule_engine.dart';
+import 'package:vdorogu/presentation/common.dart';
 import 'package:vdorogu/presentation/home_screen.dart';
+import 'package:vdorogu/presentation/packing_tab.dart';
 import 'package:vdorogu/presentation/trip_store.dart';
 
 void main() {
@@ -265,6 +267,101 @@ void main() {
       throwsA(isA<DatabaseException>()),
     );
     expect((await repository.load(first)).expenses, hasLength(3));
+  });
+
+  testWidgets('чек-лист идёт по участникам, затем общие вещи', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final details = TripDetails(
+      trip: Trip(
+        id: 1,
+        title: 'Тест',
+        start: today,
+        end: today,
+        season: Season.winter,
+        transport: Transport.train,
+        format: TripFormat.city,
+      ),
+      participants: [
+        Participant(id: 3, name: 'Я'),
+        Participant(id: 2, name: 'Аня'),
+        Participant(id: 1, name: 'Максим'),
+      ],
+      packing: [
+        PackingItem(
+          id: 1,
+          title: 'Пластыри',
+          category: PackingCategory.medicine,
+        ),
+        PackingItem(
+          id: 2,
+          title: 'Билет',
+          category: PackingCategory.documents,
+          assignedParticipantId: 1,
+        ),
+        PackingItem(
+          id: 3,
+          title: 'Щётка',
+          category: PackingCategory.hygiene,
+          assignedParticipantId: 3,
+        ),
+        PackingItem(
+          id: 4,
+          title: 'Полис',
+          category: PackingCategory.documents,
+          assignedParticipantId: 2,
+        ),
+        PackingItem(
+          id: 5,
+          title: 'Паспорт',
+          category: PackingCategory.documents,
+          assignedParticipantId: 3,
+        ),
+      ],
+      expenses: [],
+      plans: [],
+      notes: {},
+      photos: [],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PackingTab(details: details, mutate: (_) async {}),
+        ),
+      ),
+    );
+    final order = [
+      find.widgetWithText(SectionTitle, 'Я'),
+      find.text('Паспорт ×1'),
+      find.text('Щётка ×1'),
+      find.widgetWithText(SectionTitle, 'Аня'),
+      find.text('Полис ×1'),
+      find.widgetWithText(SectionTitle, 'Максим'),
+      find.text('Билет ×1'),
+      find.widgetWithText(SectionTitle, 'Общие вещи'),
+      find.text('Пластыри ×1'),
+    ];
+    for (final (index, finder) in order.indexed) {
+      expect(finder, findsOneWidget);
+      if (index > 0) {
+        expect(
+          tester.getTopLeft(finder).dy,
+          greaterThan(tester.getTopLeft(order[index - 1]).dy),
+        );
+      }
+    }
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Аня'));
+    await tester.pumpAndSettle();
+    expect(find.text('Полис ×1'), findsOneWidget);
+    expect(find.text('Паспорт ×1'), findsNothing);
+    expect(find.text('Пластыри ×1'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Свободные'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(SectionTitle, 'Общие вещи'), findsOneWidget);
+    expect(find.text('Пластыри ×1'), findsOneWidget);
+    expect(find.text('Полис ×1'), findsNothing);
   });
 
   testWidgets('демо открывает сборы, бюджет и дневник на узком экране', (

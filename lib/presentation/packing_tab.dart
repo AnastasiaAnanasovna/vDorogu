@@ -90,17 +90,62 @@ class _PackingTabState extends State<PackingTab> {
     }
   }
 
+  Widget _itemRow(PackingItem item) => ListTile(
+    key: ValueKey(item.id),
+    contentPadding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
+    leading: Checkbox(
+      value: item.isPacked,
+      semanticLabel: 'Собрано: ${item.title}',
+      onChanged: (value) =>
+          widget.mutate((repo) => repo.setPacked(_tripId, item.id!, value!)),
+    ),
+    title: Text('${item.title} ×${item.quantity}'),
+    onTap: () => _edit(item),
+    trailing: PopupMenuButton<_PackingAction>(
+      tooltip: 'Действия с вещью',
+      onSelected: (action) {
+        switch (action) {
+          case _PackingAction.assign:
+            _assign(item);
+          case _PackingAction.edit:
+            _edit(item);
+          case _PackingAction.delete:
+            _delete(item);
+        }
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: _PackingAction.assign,
+          child: Text('Назначить ответственного'),
+        ),
+        PopupMenuItem(value: _PackingAction.edit, child: Text('Редактировать')),
+        PopupMenuItem(value: _PackingAction.delete, child: Text('Удалить')),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final details = widget.details;
     final names = details.participantNames;
-    final selected = details.packing
-        .where(
-          (item) =>
-              _filter == null ||
-              item.assignedParticipantId == (_filter == 0 ? null : _filter),
-        )
-        .toList();
+    final groups = <int?, Map<PackingCategory, List<PackingItem>>>{};
+    for (final item in details.packing) {
+      final owner = item.assignedParticipantId;
+      if (_filter != null && _filter != (owner ?? 0)) continue;
+      final categories = groups.putIfAbsent(owner, () => {});
+      categories.putIfAbsent(item.category, () => []).add(item);
+    }
+    for (final categories in groups.values) {
+      for (final items in categories.values) {
+        items.sort((first, second) {
+          final byTitle = first.title.toLowerCase().compareTo(
+            second.title.toLowerCase(),
+          );
+          return byTitle != 0 ? byTitle : first.id!.compareTo(second.id!);
+        });
+      }
+    }
+    final sections = <int?, String>{...names, null: 'Общие вещи'};
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
@@ -164,70 +209,39 @@ class _PackingTabState extends State<PackingTab> {
             label: const Text('Добавить вещь'),
           ),
         ),
-        if (selected.isEmpty)
+        if (groups.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
             child: Text('Здесь пока нет вещей.'),
           ),
-        for (final category in PackingCategory.values)
-          if (selected.any((item) => item.category == category)) ...[
+        for (final section in sections.entries)
+          if (groups.containsKey(section.key)) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-              child: SectionTitle(category.label),
+              padding: const EdgeInsets.fromLTRB(4, 18, 4, 6),
+              child: SectionTitle(section.value),
             ),
-            Card(
-              child: Column(
-                children: [
-                  for (final item in selected.where(
-                    (item) => item.category == category,
-                  ))
-                    ListTile(
-                      contentPadding: const EdgeInsets.fromLTRB(4, 2, 2, 2),
-                      leading: Checkbox(
-                        value: item.isPacked,
-                        semanticLabel: 'Собрано: ${item.title}',
-                        onChanged: (value) => widget.mutate(
-                          (repo) => repo.setPacked(_tripId, item.id!, value!),
-                        ),
-                      ),
-                      title: Text('${item.title} ×${item.quantity}'),
-                      onTap: () => _edit(item),
-                      subtitle: Align(
-                        alignment: Alignment.centerLeft,
-                        child: ActionChip(
-                          label: Text(
-                            names[item.assignedParticipantId] ??
-                                'Общая / Не назначено',
-                          ),
-                          onPressed: () => _assign(item),
-                        ),
-                      ),
-                      trailing: PopupMenuButton<bool>(
-                        tooltip: 'Действия с вещью',
-                        onSelected: (edit) {
-                          if (edit) {
-                            _edit(item);
-                          } else {
-                            _delete(item);
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: true,
-                            child: Text('Редактировать'),
-                          ),
-                          PopupMenuItem(value: false, child: Text('Удалить')),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
+            for (final category in PackingCategory.values)
+              if (groups[section.key]![category] case final items?) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+                  child: Text(
+                    category.label,
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                Card(
+                  child: Column(
+                    children: [for (final item in items) _itemRow(item)],
+                  ),
+                ),
+              ],
           ],
       ],
     );
   }
 }
+
+enum _PackingAction { assign, edit, delete }
 
 class _PackingForm extends StatefulWidget {
   const _PackingForm({required this.item, required this.people});

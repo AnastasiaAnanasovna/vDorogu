@@ -1,7 +1,7 @@
 name: vdorogu
 description: Офлайн-помощник для сборов, бюджета и дневника поездок.
 publish_to: none
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: ^3.11.0
